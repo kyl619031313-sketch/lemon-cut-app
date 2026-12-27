@@ -1,0 +1,34 @@
+[package]
+name = "lemon-desktop"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+objc2 = "0.6"
+tauri-plugin-dialog = "2"
+
+[dev-dependencies]            # 只给 tests/glass_native.rs 用，版本和 tauri 自带的一致
+window-vibrancy = "0.8"
+raw-window-handle = "0.6"
+
+[[test]]
+name = "glass_native"
+harness = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-updater = "2.14.1"
+time = { version = "0.3", features = ["formatting"] }

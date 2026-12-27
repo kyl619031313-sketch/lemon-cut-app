@@ -1,0 +1,27 @@
+/* 柠剪 v2 设计令牌。12-26 换成用户选定的 A 版暖色玻璃（样稿第二轮）。只在这里写颜色 */
+:root{--r-win:16px;--r-card:20px;--r-ctl:13px;--r-pill:99px;--gap:10px;
+--font:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+--fs-h1:22px;--fs-h2:15px;--fs-body:15px;--fs-ui:13px;--fs-sub:12.5px;
+--gold:#E0B03C;--goldfill:linear-gradient(135deg,#F5DC8C,#E0B03C);--on-gold:#2A2110;
+--goldlift:inset 0 1px 0 rgb(255 255 255/.75),inset 0 -1px 0 rgb(120 80 0/.22),0 1px 2px rgb(120 80 0/.25),0 8px 18px -6px rgb(170 120 10/.55)}
+[data-theme=light]{--scene:246 244 228;--scene-a:.84;--g1:239 240 192;--g2:255 234 168;--g3:255 230 160;--g4:230 237 194;--ray:255 253 240;
+--card:#FFFEFA;--glass:rgb(255 254 248/.62);--edge:rgb(255 255 255/.75);--top:#FFF;--well:rgb(255 254 250/.86);--hover:rgb(255 255 255/.6);
+--t1:#2A2110;--t2:#665A40;--line:rgb(96 72 20/.16);--field:rgb(96 72 20/.42);--focus:#80590A;--accent:#7D5200;--bad:#9B3524;
+--soft:#FBF8EC;--softfill:linear-gradient(#FFF,#FBF8EC);--off:rgb(96 72 20/.08);--sel:#F3DA90;--selfill:linear-gradient(135deg,#FBEFC4,#F3DA90);--on-sel:#574A2C;
+--ask:rgb(247 214 112/.17);--ask-hover:rgb(247 214 112/.25);--wave:rgb(184 116 0/.6);--fix:#FFFEFA;--on-fix:#6B4700;
+--dot-ok:#5F9A57;--dot-ask:#D18A00;--dot-run:#C79425;--dot-bad:#C4492F;
+--drop:0 1px 2px rgb(90 70 20/.10),0 10px 28px rgb(90 70 20/.13);--raise:inset 0 1px 0 #FFF,0 1px 2px rgb(90 70 20/.12),0 6px 14px -4px rgb(90 70 20/.22);--flat:0 1px 4px -1px rgb(74 53 10/.18);
+--pic:0 0 0 1px rgb(255 255 255/.9),0 1px 3px rgb(90 70 20/.2),0 12px 24px -8px rgb(70 50 10/.4);--picked:0 0 0 3px #FFFEFA,0 0 0 6px #D29A1C,0 16px 30px -8px rgb(150 105 10/.55)}
+[data-theme=dark]{--scene:26 23 17;--scene-a:.88;--g1:52 51 26;--g2:66 50 20;--g3:62 47 20;--g4:42 47 27;--ray:64 56 36;
+--card:#2B271E;--glass:rgb(56 50 38/.55);--edge:rgb(255 244 214/.10);--top:rgb(255 244 214/.12);--well:rgb(24 21 15/.72);--hover:rgb(255 244 214/.08);
+--t1:#F7F1E1;--t2:#C9BD9F;--line:rgb(255 240 200/.13);--field:rgb(240 224 180/.42);--focus:#F2CF6A;--accent:#F2CF6A;--bad:#FFB09D;
+--soft:#4A4232;--softfill:linear-gradient(#4F4736,#40392B);--off:rgb(255 244 214/.07);--sel:#5E4C22;--selfill:linear-gradient(135deg,#6B5626,#54441F);--on-sel:#E6D9B6;
+--ask:rgb(247 214 112/.09);--ask-hover:rgb(247 214 112/.14);--wave:rgb(242 207 106/.7);--fix:#54482C;--on-fix:#FBE6A8;
+--dot-ok:#7DBB74;--dot-ask:#F0B93A;--dot-run:#F0CB62;--dot-bad:#F0785C;
+--drop:0 1px 2px rgb(0 0 0/.3),0 10px 28px rgb(0 0 0/.28);--raise:inset 0 1px 0 rgb(255 244 214/.12),0 1px 2px rgb(0 0 0/.35),0 6px 14px -4px rgb(0 0 0/.45);--flat:0 1px 4px -1px rgb(0 0 0/.4);
+--pic:0 0 0 1px rgb(255 244 214/.16),0 1px 3px rgb(0 0 0/.4),0 12px 24px -8px rgb(0 0 0/.6);--picked:0 0 0 3px #2B271E,0 0 0 6px #E0B03C,0 16px 30px -8px rgb(0 0 0/.7)}
+/* 首页「暗房」：比其他页更透、更素。:where 不加权重，关掉透明效果时 html[data-opaque] 照样能盖过 */
+[data-theme=light]{--pj:rgb(255 255 255/.62);--pj-edge:rgb(255 255 255/.85);--pj-hover:rgb(255 255 255/.8);--pj-line:rgb(70 52 10/.28);--rule:rgb(70 52 10/.16);--cutbar:rgb(78 68 44/.3);--herofill:linear-gradient(100deg,#F7E3A0,#DCAA36);--herolift:inset 0 1px 0 rgb(255 255 255/.7),0 12px 26px -10px rgb(180 125 10/.7);--pj-drop:0 18px 40px -22px rgb(0 0 0/.35);--sw:linear-gradient(160deg,#F3D886,#B98A2C)}
+[data-theme=dark]{--pj:rgb(255 250 235/.07);--pj-edge:rgb(255 244 214/.14);--pj-hover:rgb(255 250 235/.12);--pj-line:rgb(255 240 200/.24);--rule:rgb(255 240 200/.16);--cutbar:rgb(200 190 168/.3);--herofill:linear-gradient(100deg,#F7E3A0,#DCAA36);--herolift:inset 0 1px 0 rgb(255 255 255/.7),0 12px 26px -10px rgb(180 125 10/.7);--pj-drop:0 18px 40px -22px rgb(0 0 0/.35);--sw:linear-gradient(160deg,#F3D886,#B98A2C)}
+[data-theme=light]:where([data-page=home]){--scene:255 253 246;--scene-a:.72;--g1:255 253 246;--g2:255 253 246;--g3:255 253 246;--g4:255 253 246;--ray:255 253 246;--t1:#201A0C;--t2:#4A4230;--accent:#7A5000}
+[data-theme=dark]:where([data-page=home]){--scene:22 20 17;--scene-a:.72;--g1:22 20 17;--g2:22 20 17;--g3:22 20 17;--g4:22 20 17;--ray:22 20 17;--t1:#F6F1E6;--t2:#D3CAB6;--accent:#F2CF6A}
