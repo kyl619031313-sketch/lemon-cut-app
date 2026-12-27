@@ -1,0 +1,10 @@
+/* 左栏的归档和「已归档」，设置里的「领域词」 */
+.itr{position:relative}.itr.can .it{grid-template-columns:38px minmax(0,1fr) minmax(30px,auto)}
+.shv{position:absolute;right:5px;bottom:5px;width:28px;height:28px;border-radius:9px}.shv svg{width:16px;height:16px}.it[aria-current]+.shv{color:var(--on-sel)}
+#sidemsg{margin:0 8px 8px;font-size:12.5px;line-height:18px;color:var(--t2);overflow-wrap:anywhere}#sidemsg:empty{display:none}#sidemsg[data-bad]{color:var(--bad);font-weight:600}
+#shelf{flex:none;margin:6px 4px 0;font-size:13px;font-weight:600}#shelf[hidden]{display:none}
+.it.old:hover{background:none}.it.old .sw{background:var(--off);filter:none;box-shadow:inset 0 0 0 1px var(--line)}.it.old .btn{height:30px;padding:0 12px;font-size:13px}
+#arc h2{overflow-wrap:anywhere}#arc p{margin:8px 0 0}#arc .r{margin-top:18px}#arcmsg{color:var(--bad);font-weight:600}#arcmsg:empty{display:none}
+#wds{border-top:1px solid var(--line);padding:14px 0 16px}#wds p{margin:2px 0 0}#wds .note{margin:10px 0 0}
+#wText{display:block;width:100%;box-sizing:border-box;min-height:76px;max-height:180px;margin-top:10px;padding:9px 12px;resize:vertical;font:inherit;line-height:20px;color:var(--t1);border-radius:var(--r-ctl);border:1px solid var(--field);background:var(--well);-webkit-user-select:text;user-select:text}#wText::placeholder{color:var(--t2);opacity:1}#wText[aria-invalid=true]{border-color:var(--bad)}
+#wds #wMsg{margin-top:10px;font-weight:600;overflow-wrap:anywhere}#wMsg:empty{display:none}#wMsg[data-kind=bad],#wNum[data-over]{color:var(--bad)}#wMsg[data-kind=ok]{color:var(--accent)}#wds .mact{margin-top:10px}#wNum{font-variant-numeric:tabular-nums}

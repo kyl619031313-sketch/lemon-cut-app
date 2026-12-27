@@ -11,7 +11,7 @@ engine = stage / "engine"
 python = engine / "python"
 site = python / "Lib/site-packages"
 modules = """analyze windows_mask asr_model background_motion beauty bgm_policy case_rules chunks clients
-cut cutout delivery doc_edit faces fix_text glossary kept_caption llm_decide make_subs matte mix
+cut cutout delivery doc_edit faces fix_text glossary kept_caption llm_decide model_settings make_subs matte mix
 pipeline post_cut_repair project_cache qa render restarts resume review review_rules script_ref
 service_v2 stabilize template_c template_d template_d_art templates textfx verify_cut win_compat windows_assets"""
 def cp(src, dst):

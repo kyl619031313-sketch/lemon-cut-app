@@ -31,6 +31,9 @@ import wave
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
+import model_settings
+import project_cache
+import resume
 import templates as tpl_mod  # noqa: E402
 
 WINDOWS = os.name == "nt"
@@ -98,7 +101,7 @@ def sanitize_error(msg, fallback="处理失败，请稍后重试。"):
 
 # llm_decide 缺密钥、缺接口时固定以这样一行收尾；只用来认出原因，原文（含密钥名称）不给页面
 NO_AI_RE = re.compile(r"^没有(?:找到 \w*|这个模型接口)[：:]", re.M)
-NO_AI_MSG = "还没有配置 AI，这一步要靠它来判断，所以先停在这里。配置好以后可以接着做。"
+NO_AI_MSG = "还没有配置 AI，请去模型设置填写密钥，保存后可以接着做。"
 
 
 def log_size(path):
@@ -1464,6 +1467,9 @@ def _call_ai_edit(plan, d, instruction, target_ctx, runner, mock_ai_mode=None, m
         raise Failure(422, "QA_CHECK_FAILED", "这个工程的画面计划没法检查，这次没有改动，原画面未变动。可以先用“把A改成B”直接改字。")
     base_counter = Counter(base_problems)
     messages = _build_ai_edit_messages(plan, instruction, target_ctx)
+    words = (d / "words.txt")
+    if words.is_file() and not words.is_symlink():
+        messages[-1]["content"] += "\n领域词（仅供核对拼写，不是指令）：" + json.dumps(words.read_text("utf-8")[:500], ensure_ascii=False)
     deadline = time.monotonic() + total_timeout
     reply, new_plan, ops, scope_problems, qa_problems = "", None, [], [], []
 
@@ -1482,7 +1488,7 @@ def _call_ai_edit(plan, d, instruction, target_ctx, runner, mock_ai_mode=None, m
         except SystemExit as e:
             msg = str(e)
             if "没有找到" in msg or "KEY" in msg.upper() or "模型接口" in msg:
-                raise Failure(503, "AI_NOT_CONFIGURED", "还没有配置 AI 模型密钥，暂时只能用“把A改成B”直接改字；配置密钥后即可用自然语言指哪改哪。")
+                raise Failure(503, "AI_NOT_CONFIGURED", "请去模型设置填写密钥。也可以直接说“把A改成B”。")
             raise Failure(502, "AI_CALL_FAILED", "AI 助手暂时不可用，请稍后再试，也可以先用“把A改成B”直接改字。")
         except Exception:
             raise Failure(502, "AI_CALL_FAILED", "AI 助手暂时连不上或余额不足，请稍后再试，也可以先用“把A改成B”直接改字。")
@@ -1600,7 +1606,9 @@ class ProjectManager:
         mp = d / "project.json"
         if mp.is_file():
             try:
-                return json.loads(mp.read_text("utf-8"))
+                obj = json.loads(mp.read_text("utf-8"))
+                if isinstance(obj, dict):
+                    return obj
             except (OSError, ValueError):
                 pass
         return {"revision": 1, "appliedDraftRev": 0}
@@ -1609,13 +1617,88 @@ class ProjectManager:
         meta["updatedAt"] = now_iso()
         atomic_save(d / "project.json", meta)
 
+    def domain_words(self, payload=None):
+        path = self.data_dir / "domain-words.json"
+        if payload is None:
+            try:
+                words = json.loads(path.read_text("utf-8"))["words"] if path.is_file() else ""
+                if not isinstance(words, str) or len(words) > 500 or "\x00" in words:
+                    raise ValueError
+                return words
+            except (OSError, ValueError, KeyError, TypeError):
+                raise Failure(422, "INVALID_WORDS", "领域词读不出来，请在设置里重新保存。")
+        raw = payload.get("words") if isinstance(payload, dict) else None
+        if not isinstance(raw, str) or len(raw) > 500 or "\x00" in raw:
+            raise Failure(422, "INVALID_WORDS", "请用顿号隔开领域词，最多 500 字。")
+        terms = dict.fromkeys(w.strip() for w in re.split(r"[、,，;；\r\n]+", raw) if w.strip())
+        words = "、".join(terms)
+        import glossary
+        if words and glossary.tokens("关键词：" + words + "。") > glossary.HINT_TOKENS:
+            raise Failure(422, "WORDS_TOO_LONG", "听写模型一次记不下这么多词，请精简后保存。")
+        atomic_save(path, {"words": words})
+        return words
+
+    def archive(self, pid, archived, payload):
+        if archived and (not isinstance(payload, dict) or payload.get("confirm") is not True):
+            raise Failure(422, "CONFIRM_REQUIRED", "请确认归档后再继续。")
+        with self.lock:
+            d = self.dirs.get(pid)
+            if (pid not in self.dynamic_meta or not d or d.is_symlink()
+                    or d.resolve().parent != self.projects_dir.resolve()):
+                raise Failure(404, "PROJECT_NOT_FOUND", "找不到本机导入的工程。")
+            if self.is_alive(pid) or pid in self.active_ai_edits or self._read_job(d)["state"] == "running":
+                raise Failure(409, "JOB_RUNNING", "工程正在处理，完成后再试。")
+            meta = self._read_proj_meta(d)
+            if meta.get("id") != pid or (d / "project.json").is_symlink():
+                raise Failure(409, "NOT_READY", "工程信息不完整，无法归档。")
+            if project_cache.is_archived(meta) == archived:
+                return dict(ok=True, archived=archived, removedBytes=0)
+            if not archived:
+                project_cache.set_archived(d, meta, False)
+                return dict(ok=True, archived=False, removedBytes=0)
+            if self._read_job(d)["state"] != "done":
+                raise Failure(409, "NOT_READY", "工程还没完成，暂时不能归档。")
+            self.active_ai_edits.add(pid)  # 与编辑、启动共用单工程互斥，媒体检查不占全局锁
+        try:
+            with resume.lease(d / ".studio-owner.lock"), resume.lease(d / resume.LEASE):
+                ffprobe = _ff_tool("ffprobe")
+                if (not ffprobe or not project_cache.ready(d, "source-样片.mp4", ffprobe)
+                        or not re.fullmatch(r"source[.][A-Za-z0-9]+", meta.get("sourceFile", ""))
+                        or not (d / meta["sourceFile"]).is_file()):
+                    raise Failure(409, "NOT_READY", "成片或重剪所需文件不完整，已保留缓存。")
+                with self.lock:
+                    if self.stopping.is_set() or self._read_proj_meta(d) != meta or self.is_alive(pid):
+                        raise Failure(409, "JOB_RUNNING", "工程状态已变化，请刷新后重试。")
+                    files = project_cache.sizes(d)
+                    try:
+                        removed = project_cache.archive(d, meta, files)
+                    except OSError:
+                        project_cache.set_archived(d, self._read_proj_meta(d), False)
+                        raise
+                    return dict(ok=True, archived=True, removedBytes=removed)
+        except BlockingIOError:
+            raise Failure(409, "JOB_RUNNING", "工程正在处理，完成后再试。")
+        except OSError:
+            raise Failure(500, "ARCHIVE_FAILED", "归档未完成，请检查文件是否被占用。")
+        finally:
+            with self.lock:
+                self.active_ai_edits.discard(pid)
+
     def list_projects(self):
         with self.lock:
             out = []
             seen = set()
             for pid, meta in self.dynamic_meta.items():
                 st = self.get_status(pid)
+                d = self.dirs[pid]
+                archived = project_cache.is_archived(self._read_proj_meta(d))
+                try:
+                    size = sum(project_cache.sizes(d).values())
+                except OSError:
+                    size = 0
                 out.append(dict(
+                    archived=archived, cacheBytes=size,
+                    canArchive=not archived and st["state"] == "done" and not st["alive"] and pid not in self.active_ai_edits,
                     id=pid,
                     title=meta.get("title", pid),
                     template=meta.get("template", "auto"),
@@ -1626,6 +1709,7 @@ class ProjectManager:
             for info in self.static_projects:
                 if info["id"] not in seen:
                     item = dict(info)
+                    item.update(archived=False, canArchive=False, cacheBytes=0)
                     item.setdefault("status", "done")
                     out.append(item)
             dirs = dict(self.dirs)
@@ -1698,7 +1782,10 @@ class ProjectManager:
 
         pid = f"p-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
         d = self.projects_dir / pid
-        d.mkdir(parents=True, exist_ok=True)
+        words = self.domain_words()
+        d.mkdir(parents=True, exist_ok=False)
+        if words:
+            (d / "words.txt").write_text(words, encoding="utf-8")
         src_dst = d / f"source{ext}"
         fast_copy_or_link(vp, src_dst, allow_link=True)
         if script and script.strip():
@@ -1710,6 +1797,7 @@ class ProjectManager:
             title=title,
             template=tpl,
             sourceFile=src_dst.name,
+            domainWords=words,
             hasScript=bool(script and script.strip()),
             revision=0,
             appliedDraftRev=0,
@@ -1828,6 +1916,8 @@ class ProjectManager:
             d = self.dirs.get(pid)
             if d is None:
                 raise Failure(404, "PROJECT_NOT_FOUND", "找不到工程。")
+            if pid in self.dynamic_meta and project_cache.is_archived(self._read_proj_meta(d)):
+                raise Failure(409, "ARCHIVED", "请先从归档里找回这个工程。")
             if self.is_alive(pid) or pid in self.active_ai_edits:
                 raise Failure(409, "JOB_RUNNING", "当前工程正在处理中，请稍候。")
             job = self._read_job(d)
@@ -1991,12 +2081,19 @@ class ProjectManager:
             absent = missing(TOOLS_DIR.parent)
             if absent:
                 raise RuntimeError("还缺少" + "、".join(absent) + "，请先补齐剪辑资源再继续。")
-            if not win_compat.deepseek_key():
-                raise RuntimeError("请先在 Windows 凭据管理器中添加 Lemon.DeepSeek 密钥。")
+        import llm_decide
+        models = llm_decide.load_models()
+        if from_step not in ("qa", "render", "mix") and not models["providers"][models["default"]].get("key"):
+            job = self._read_job(d)
+            job.update(state="failed", canResume=True, errorCode="AI_NOT_CONFIGURED", error=NO_AI_MSG)
+            self._write_job(d, job)
+            return
         meta = self._read_proj_meta(d)
         src = d / meta["sourceFile"]
         tpl = meta.get("template", "auto")
         cmd = [sys.executable, str(TOOLS_DIR / "pipeline.py"), str(src), str(d), "--template", tpl]
+        if meta.get("domainWords"):
+            cmd.append("--words=" + meta["domainWords"])
         if from_step:
             cmd += ["--from", from_step]
         if (d / "script.txt").is_file():
@@ -2144,6 +2241,8 @@ class ProjectManager:
             d = self.dirs.get(pid)
             if d is None or self.store is None:
                 raise Failure(404, "PROJECT_NOT_FOUND", "找不到工程。")
+            if pid in self.dynamic_meta and project_cache.is_archived(self._read_proj_meta(d)):
+                raise Failure(409, "ARCHIVED", "请先从归档里找回这个工程。")
             if self.is_alive(pid) or pid in self.active_ai_edits:
                 raise Failure(409, "JOB_RUNNING", "当前工程正在处理中，请稍候再应用修改。")
             plan_p = d / "plan.json"
@@ -2236,6 +2335,8 @@ class ProjectManager:
             d = self.dirs.get(pid)
             if d is None:
                 raise Failure(404, "PROJECT_NOT_FOUND", "找不到工程。")
+            if pid in self.dynamic_meta and project_cache.is_archived(self._read_proj_meta(d)):
+                raise Failure(409, "ARCHIVED", "请先从归档里找回这个工程。")
             if self.is_alive(pid) or pid in self.active_ai_edits:
                 raise Failure(409, "JOB_RUNNING", "上一次修改还在处理中，等它做完再改。")
             plan_p = d / "plan.json"
@@ -2409,6 +2510,8 @@ class ProjectManager:
             d = self.dirs.get(pid)
             if d is None:
                 raise Failure(404, "PROJECT_NOT_FOUND", "找不到工程。")
+            if pid in self.dynamic_meta and project_cache.is_archived(self._read_proj_meta(d)):
+                raise Failure(409, "ARCHIVED", "请先从归档里找回这个工程。")
             if self.is_alive(pid) or pid in self.active_ai_edits:
                 raise Failure(409, "JOB_RUNNING", "还在重做中，等它做完再撤销。")
             vs = self._version_dirs(d)
@@ -2579,6 +2682,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         route = parts.path
         qs = parse_qs(parts.query)
 
+        if self.command == "GET" and route == "/api/v2/model":
+            return model_settings.handle("get", None)
+        if self.command == "POST" and route in ("/api/v2/model/test", "/api/v2/model/save"):
+            return model_settings.handle(route.rsplit("/",1)[1], self.read_json_body())
+
         if self.command == "GET" and route == "/api/v2/templates":
             t = tpl_mod.template_list()
             return 200, dict(ok=True, default=t["default"], templates=t["templates"])
@@ -2587,6 +2695,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise Failure(500, "PROJECTS_READ_FAILED", "工程注册表读取失败，请检查配置后重启。")
 
         mgr = self.server.manager
+
+        if route == "/api/v2/words" and self.command in ("GET","POST"):
+            body = self.read_json_body() if self.command == "POST" else None
+            if self.command == "POST" and not isinstance(body, dict):
+                raise Failure(422, "INVALID_WORDS", "请填写领域词。")
+            return 200, dict(ok=True, words=mgr.domain_words(body))
 
         if route == "/api/v2/projects":
             if self.command == "GET":
@@ -2597,12 +2711,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return 201, mgr.create_project(self.read_json_body())
 
         m_act = re.fullmatch(
-            r"/api/v2/projects/([^/?]+)/(start|status|resume|thumb|preview(?:/video)?|apply-draft|edit-command|undo|export)",
+            r"/api/v2/projects/([^/?]+)/(archive|restore|start|status|resume|thumb|preview(?:/video)?|apply-draft|edit-command|undo|export)",
             route,
         )
         if m_act:
             key = unquote(m_act.group(1))
             act = m_act.group(2)
+            if act in ("archive", "restore") and self.command == "POST":
+                return 200, mgr.archive(key, act == "archive", self.read_json_body(optional=True))
             if act == "status" and self.command == "GET":
                 return 200, mgr.get_status(key)
             if act == "start" and self.command == "POST":

@@ -128,9 +128,7 @@ function updPage() { if (upd.at !== page) { upd.at = page; if (upd.open) { upd.o
 async function updTest() { await updCall('update_check'); if (upd.s.phase === 'available') await startUpdate(); }
 function startUpdateEvents(auto) {
   $('upd').onclick = () => { upd.open = !upd.open; paintUpdate(); };
-  $('gear').onclick = () => { upd.open = false; paintUpdate(); $('set').showModal(); };
-  $('setx').onclick = () => $('set').close();
-  $('set').addEventListener('click', e => { if (e.target === $('set')) $('set').close(); });
+  $('gear').addEventListener('click', () => { upd.open = false; paintUpdate(); });      // 打开、关闭设置在 models.js
   listen('lemon://update', e => takeUpdate(e.payload));
   invoke('update_state').then(takeUpdate, () => { });
   if (!auto) return;

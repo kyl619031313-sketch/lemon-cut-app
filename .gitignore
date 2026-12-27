@@ -36,3 +36,8 @@ music_lib/
 *.dll
 
 /tmp*/
+
+model-settings.json
+domain-words.json
+words.txt
+deepseek.key

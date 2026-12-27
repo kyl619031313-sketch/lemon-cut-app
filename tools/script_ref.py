@@ -184,9 +184,9 @@ def fix_edit(edit, wd):
     
     new, fixed, hints = glossary.sound_fix([k["text"] for k in edit["keep"]], wd, protect=norm(spoken(script)))
     for n, old, term in fixed:
-        _add_fix(edit["keep"][n], f"客户词库（读音一样）：{old} → {term}")
+        _add_fix(edit["keep"][n], f"专名或领域词（读音一样）：{old} → {term}")
     for n, heard, term, why in hints:
-        noted = _add_unc(edit["keep"][n], f"客户词库里有「{term}」，这里是「{heard}」（{why}）") or noted
+        noted = _add_unc(edit["keep"][n], f"专名或领域词里有「{term}」，这里是「{heard}」（{why}）") or noted
     for k, t in zip(edit["keep"], new):
         if t != k["text"]:
             k["text"], text_changed = t, True

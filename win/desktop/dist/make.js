@@ -56,7 +56,7 @@ function newPage() {
     : temps.state === 'error' ? h('div.note', { role: 'alert', style: 'margin:0' }, h('p', {}, h('b', {}, '模板读不出来'), h('span.sub', { style: 'display:block' }, temps.msg)), btn('重试', async () => { temps.state = 'idle'; await invoke('service_retry'); loadTemplates(); }))
       : h('div', {}, skeleton());
   return h('div.glass.make', {}, h('h1', { tabIndex: -1 }, '新建剪辑'),
-    h('section', {}, h('h2', {}, '你的视频'), drop, h('p.sub', { id: 'nmsg', role: 'status' }, n.msg)),
+    h('section', {}, h('h2', {}, '你的视频'), drop, h('p.sub', { id: 'nmsg', role: 'status' }, n.msg), needModel(n.msg) ? modelBtn() : null),
     h('section', {}, h('h2', {}, '选模板'), box,
       h('label.lb', { for: 'script' }, h('h2', {}, '原文案'), h('span.sub', {}, '可以不填，填了字幕更准')),
       h('textarea', { id: 'script', placeholder: '把拍摄时念的稿子贴进来', maxLength: 20000, disabled: n.busy, oninput: e => { n.script = e.target.value; } }, n.script),
@@ -75,7 +75,7 @@ async function startMake() {
     return;
   }
   // 没拿到回应时不知道建没建成，不自动再建一次
-  n.msg = r.status ? say(r, '没能开始，请再试一次') : '没收到回应。先看看最近工程里有没有这一条，没有再点一次';
+  n.msg = needModel('', r.body.code) ? '还没有配置 AI 密钥，配好再点开始' : r.status ? say(r, '没能开始，请再试一次') : '没收到回应。先看看最近工程里有没有这一条，没有再点一次';
   if (!r.status) loadProjects(true);
   if (page === 'new') draw();
 }
@@ -103,7 +103,7 @@ function workPage() {
   const d = doc, bad = d.job.state === 'failed';
   const head = h('h1', { id: 'dtitle', tabIndex: -1 }, titleOf(d.id));
   if (bad) return h('section.glass.work', {}, head, blank('这条没做完', (d.job.error || '处理中断了。') + (d.job.canResume ? '做好的部分都还在。' : ''), h('div', {},
-    btn(d.job.canResume ? '接着做' : '重新做', () => again(d), '.pri.big', { id: 'again' }), h('p.sub', { id: 'wmsg', role: 'status' }))));
+    h('div.two', {}, needModel(d.job.error, d.job.errorCode) ? modelBtn('.pri.big') : null, btn(d.job.canResume ? '接着做' : '重新做', () => again(d), needModel(d.job.error, d.job.errorCode) ? '.big' : '.pri.big', { id: 'again' })), h('p.sub', { id: 'wmsg', role: 'status' }))));
   queueMicrotask(() => { if (doc === d) paintWork(d); });
   return h('section.glass.work', {}, head, h('h2', { id: 'wnow', role: 'status' }), h('p.sub', { id: 'wtime' }),
     h('div.bar', { id: 'wbar', role: 'progressbar', 'aria-label': '处理进度', 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i')),
@@ -124,7 +124,8 @@ async function again(d) {
   const r = await ask(d.job.canResume ? 'job_resume' : 'job_start', { project: d.id });
   if (doc !== d) return;
   if (good(r) || r.status === 409) { began.set(d.id, Date.now()); return loadDoc(); }
-  $('again').disabled = false; $('wmsg').textContent = say(r, '没有回应，请再点一次');
+  $('again').disabled = false; const lack = needModel(r.body.msg, r.body.code);
+  $('wmsg').replaceChildren(say(r, '没有回应，请再点一次'), ...(lack && !needModel(d.job.error, d.job.errorCode) ? [' ', modelBtn()] : []));
 }
 /** 每秒问一次进度。离开这个工程就停 */
 function poll(d) {
@@ -229,7 +230,7 @@ async function change(d, kind, cmd, args) {
     if (!d.store.unsaved) { await d.store.load(); if (doc !== d) return true; }
     if (d.job.state === 'running') poll(d); else await refreshFilm(d);
   } else if (r.status === 0) { d.reread = true; d.saymsg = '没收到回应，正在核对改没改成'; paintFilm(d); await recheck(d); return false; }
-  else d.saymsg = { TARGET_NOT_FOUND: '没找到要改的是哪一处。点一下那句话，或者把原话写上', JOB_RUNNING: '上一处还在改，等它做完再说', NOTHING_TO_UNDO: '已经是最早的样子了', REV_CONFLICT: '文稿刚在别处改过，请重新打开这个工程', PLAN_CONFLICT: '等的时候这条视频有了别的改动，这次没有改。再点一次就行', QA_CHECK_FAILED: '这样改画面会出问题，没有改，视频还是原来的。换个说法再试' }[r.body.code] || say(r, '没改成，请再试一次');
+  else d.saymsg = { TARGET_NOT_FOUND: '没找到要改的是哪一处。点一下那句话，或者把原话写上', JOB_RUNNING: '上一处还在改，等它做完再说', NOTHING_TO_UNDO: '已经是最早的样子了', REV_CONFLICT: '文稿刚在别处改过，请重新打开这个工程', PLAN_CONFLICT: '等的时候这条视频有了别的改动，这次没有改。再点一次就行', AI_NOT_CONFIGURED: '还没有配置 AI 密钥。把 A 改成 B 这种直接改字不受影响', QA_CHECK_FAILED: '这样改画面会出问题，没有改，视频还是原来的。换个说法再试' }[r.body.code] || say(r, '没改成，请再试一次');
   if (doc === d) paintFilm(d);
   return !!r && good(r);
 }
@@ -295,11 +296,11 @@ function paintFilm(d) {
   $('say').disabled = w; $('saygo').disabled = w || !$('say').value.trim();
   const say1 = $('say').value.trim(), hit = targetOf(d, say1), could = d.wide ? targetOf({ ...d, wide: false }, say1) : hit, target = could ? could.nth : 0;
   const kind = w ? 'w' : d.saymsg ? 'm' : L && L.state === 'failed' ? 'f' : old ? 'o' : L && L.state === 'done' ? 'd' : '';
-  put($('saynote'), [kind, think, d.saymsg, L && L.text, L && L.kind, target, d.wide, d.lost].join('|'), () => [
+  put($('saynote'), [kind, needModel(d.job.error, d.job.errorCode), think, d.saymsg, L && L.text, L && L.kind, target, d.wide, d.lost].join('|'), () => [
     kind === 'w' && think ? h('p.sub.busy', { role: 'status' }, '正在想怎么改，视频先不动') :
     kind === 'w' ? h('p.sub.busy', { role: 'status' }, (L && L.text ? L.text.replace(/[。.]$/, '') + '。' : '') + (d.lost ? '暂时问不到进度，正在重试' : '正在更新视频，其他地方不动')) :
-    kind === 'm' ? h('p', { role: 'alert' }, d.saymsg) :
-    kind === 'f' ? h('div.ln', { role: 'alert' }, h('p', {}, '视频没更新成，现在放的还是上一版'), btn('再试一次', () => retryChange(d))) :
+    kind === 'm' ? needModel(d.saymsg) ? h('div.ln', { role: 'alert' }, h('p', {}, d.saymsg), modelBtn()) : h('p', { role: 'alert' }, d.saymsg) :
+    kind === 'f' ? h('div.ln', { role: 'alert' }, h('p', {}, needModel(d.job.error, d.job.errorCode) ? '还没有配置 AI 密钥，视频没更新，现在放的还是上一版' : '视频没更新成，现在放的还是上一版'), needModel(d.job.error, d.job.errorCode) ? modelBtn() : null, btn('再试一次', () => retryChange(d))) :
     kind === 'o' ? h('div.ln', { role: 'status' }, h('p', {}, '改过的字还没进视频'), btn('更新视频', () => applyWords(d), '', { id: 'apply' })) :
     kind === 'd' ? h('p', { role: 'status' }, L.kind === 'undo' ? '已撤销，视频退回上一版' : L.ai && L.text ? '改好了。' + L.text : L.text ? '改好了：' + L.text : '视频已更新') : null,
     target && !w ? h('button.chip', { type: 'button', 'aria-pressed': String(!d.wide), onclick: () => { d.wide = !d.wide; paintFilm(d); } }, `只改第 ${target} 句`) : null]);

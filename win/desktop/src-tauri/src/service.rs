@@ -397,6 +397,41 @@ async fn call(shell: ShellState, method: &'static str, path: String, body: Optio
 }
 
 #[tauri::command]
+pub async fn words_get(shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(call(shell.inner().clone(), "GET", "/api/v2/words".into(), None).await)
+}
+
+#[tauri::command]
+pub async fn words_save(words: String, shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(post(shell.inner(), "/api/v2/words".into(), json!({"words": words}), HTTP_WAIT).await)
+}
+
+#[tauri::command]
+pub async fn project_archive(project: String, confirm: bool, shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(post(shell.inner(), project_path(&project, "archive"), json!({"confirm": confirm}), Duration::from_secs(130)).await)
+}
+
+#[tauri::command]
+pub async fn project_restore(project: String, shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(post(shell.inner(), project_path(&project, "restore"), json!({}), HTTP_WAIT).await)
+}
+
+#[tauri::command]
+pub async fn model_get(shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(call(shell.inner().clone(), "GET", "/api/v2/model".into(), None).await)
+}
+
+#[tauri::command]
+pub async fn model_test(config: Value, shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(post(shell.inner(), "/api/v2/model/test".into(), config, Duration::from_secs(25)).await)
+}
+
+#[tauri::command]
+pub async fn model_save(config: Value, shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
+    Ok(post(shell.inner(), "/api/v2/model/save".into(), config, HTTP_WAIT).await)
+}
+
+#[tauri::command]
 pub async fn draft_get(project: String, shell: tauri::State<'_, ShellState>) -> Result<Reply, String> {
     Ok(call(shell.inner().clone(), "GET", project_path(&project, "draft"), None).await)
 }

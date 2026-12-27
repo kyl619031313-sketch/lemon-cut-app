@@ -182,7 +182,12 @@ def sound_fix(texts, wd, protect=""):
     读音一样、这几个字又不是常用词的，直接改成词库里的写法；读音一样但本身是常用词、或者读音只是接近的，交给人核对。
     protect：参考文案（只留字）；字幕里那几个字在文案里原样出现过，就是真的这么说的，不改也不标。
     返回 (新字幕列表, 改了的 [(第几条, 原来, 改成)], 要核对的 [(第几条, 字幕里的, 词库里的, 怎么回事)])。"""
-    terms = sorted({e["right"] for e in entries(wd) if _han(e["right"]) and 2 <= len(e["right"]) <= 8},
+    candidates = [e["right"] for e in entries(wd)]
+    meta = os.path.join(wd or "", "project.json")
+    if wd and os.path.isfile(meta):
+        with open(meta, encoding="utf-8") as stream:
+            candidates += json.load(stream).get("domainWords", "").split("、")
+    terms = sorted(dict.fromkeys(t for t in candidates if _han(t) and 2 <= len(t) <= 8),
                    key=len, reverse=True)
     out, fixed, hints = [], [], []
     for k, t in enumerate(texts):

@@ -1,0 +1,14 @@
+/* 设置窗口和里面的「AI 模型」 */
+#set{width:min(440px,calc(100% - 32px))}#set>header{display:flex;align-items:center;justify-content:space-between;margin:-6px -8px 10px 0}
+#mdl{padding-bottom:16px}#mdl p{margin:2px 0 0}#mdl .note{margin:10px 0 0}#mdl fieldset{border:0;margin:0;padding:0;min-width:0}
+.mseg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:14px 0 4px;padding:4px;border-radius:var(--r-pill);background:var(--off);box-shadow:inset 0 0 0 1px var(--line)}
+.mseg label{position:relative;cursor:pointer}.mseg input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.mseg span{display:block;height:32px;line-height:32px;text-align:center;font-weight:600;color:var(--t2);border-radius:var(--r-pill)}
+.mseg :checked+span{color:var(--on-sel);background:var(--selfill) var(--sel);box-shadow:var(--flat)}.mseg :focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+.mrow{display:grid;grid-template-columns:56px minmax(0,1fr);align-items:center;margin-top:10px}.mrow label{color:var(--t2)}.mrow .sub{grid-column:2;padding:4px 2px 0}.mrow .sub:empty{display:none}
+.mrow input{width:100%;height:38px;padding:0 12px;border-radius:var(--r-ctl);border:1px solid var(--field);background:var(--well);-webkit-user-select:text;user-select:text}.mrow input::placeholder{color:var(--t2);opacity:1}
+.mrow input:read-only{background:var(--off);border-color:var(--line);color:var(--t2)}#mFields:disabled :is(.mrow,.mseg){opacity:.6}
+#mdl #mMsg{margin-top:12px;overflow-wrap:anywhere;font-weight:600}#mMsg:empty{display:none}#mMsg[data-kind=bad]{color:var(--bad)}#mMsg[data-kind=ok]{color:var(--accent)}
+.mact{display:flex;align-items:center;gap:8px;margin-top:14px}.mact .sub{flex:1;min-width:0}
+#set .verrow{border-top:1px solid var(--line);padding-top:14px}
+.two{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}

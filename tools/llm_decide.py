@@ -9,7 +9,7 @@
 - 剪辑决定写完会真剪一遍（cut.py）再复核（verify_cut.py：重新识别成片，查没剪干净的口误、重说、
   被剪掉的字）；有问题就把"哪一段、哪几个字"发回给模型修改，最多 2 轮。
   （2026-10-31：淘集测试1 里 DeepSeek 留下半截话、重说没剪干净，提示词叮嘱不够，要程序验收。）
-- 密钥：环境变量或项目根目录的 .env（DEEPSEEK_API_KEY=...），.env 不进 git。
+- 密钥：本机模型设置，旧版 DeepSeek 配置仍可读取。
 - DeepSeek 的接口和 OpenAI 格式兼容：POST https://api.deepseek.com/chat/completions。
 """
 import argparse
@@ -28,65 +28,22 @@ import bgm_policy as bgmp
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TOOLS)
-# 模型接口配置：项目根目录的 models.json（不进 git，里面可能有密钥），工作台的"模型设置"会读写它。
-# 支持所有 OpenAI 兼容接口（DeepSeek、Kimi、通义千问、智谱、豆包、OpenAI 等）：POST {base_url}/chat/completions
-MODELS_FILE = os.path.join(ROOT, "models.json")
-BUILTIN = {"default": "deepseek",
-           "providers": {"deepseek": {"name": "DeepSeek", "base_url": "https://api.deepseek.com",
-                                      "model": "deepseek-v4-flash", "key_env": "DEEPSEEK_API_KEY"}}}
+import model_settings
 
 
 def load_models():
     port = os.environ.get("LOCAL_TEST_COMPLETIONS_PORT", "")
     if port.isdigit() and 0 < int(port) < 65536:
         return {"default":"offline","providers":{"offline":{"base_url":"http://127.0.0.1:"+port,"model":"fixture","key":"offline"}}}
-    if os.path.exists(MODELS_FILE):
-        cfg = json.load(open(MODELS_FILE, encoding="utf-8"))
-        cfg.setdefault("providers", {})
-        for k, v in BUILTIN["providers"].items():
-            cfg["providers"].setdefault(k, v)
-        cfg.setdefault("default", "deepseek")
-        return cfg
-    return json.loads(json.dumps(BUILTIN))
-
-
-def save_models(cfg):
-    json.dump(cfg, open(MODELS_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-
-
-def load_key(name):
-    if os.name == "nt" and os.environ.get("LEMON_WINDOWS_BUNDLE") == "1" and name == "DEEPSEEK_API_KEY":
-        from win_compat import deepseek_key
-        key = deepseek_key()
-        if not key:
-            raise SystemExit("没有找到 AI 密钥，请在 Windows 凭据管理器中添加 Lemon.DeepSeek")
-        return key
-    if os.environ.get(name):
-        return os.environ[name]
-    if sys.platform == "darwin" and name == "DEEPSEEK_API_KEY":
-        from pathlib import Path
-        folder = Path.home()/"Library/Application Support/com.lemon.desktop.community"
-        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        file = folder/"deepseek.key"
-        if not file.exists():
-            dialog = 'text returned of (display dialog "柠剪会将口播文字发给 DeepSeek，费用由本人承担。请输入自己的 API 密钥" default answer "" with hidden answer buttons {"取消","保存"} default button "保存" cancel button "取消")'
-            answer = subprocess.run(["/usr/bin/osascript","-e",dialog], capture_output=True,text=True)
-            if answer.returncode or not answer.stdout.strip():
-                raise SystemExit("未配置 DeepSeek 密钥")
-            with os.fdopen(os.open(file, os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"w") as stream:
-                stream.write(answer.stdout.strip())
-        return file.read_text().strip()
-    env = os.path.join(ROOT, ".env")
-    if os.path.exists(env):
-        for line in open(env, encoding="utf-8"):
-            k, _, v = line.strip().partition("=")
-            if k == name and v:
-                return v.strip().strip('"')
-    raise SystemExit(f"没有找到 {name}：在项目根目录建 .env，写一行 {name}=你的密钥")
+    cfg = model_settings.current()
+    name = cfg["provider"]
+    return {"default": name, "providers": {name: dict(base_url=cfg["baseUrl"],model=cfg["model"],key=cfg["key"])}}
 
 
 def provider_key(p):
-    return p["key"] if p.get("key") else load_key(p.get("key_env", ""))
+    if not p.get("key"):
+        raise SystemExit("没有找到密钥：请去模型设置填写密钥。")
+    return p["key"]
 
 
 def chat(provider, model, messages, json_mode=True, temperature=0.3, *, timeout=600, max_tokens=8000):
@@ -106,21 +63,17 @@ def chat(provider, model, messages, json_mode=True, temperature=0.3, *, timeout=
         body["response_format"] = {"type": "json_object"}
     t0 = time.time()
     for attempt in range(2):
-        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
-                                     headers={"Content-Type": "application/json",
-                                              "Authorization": f"Bearer {provider_key(p)}"})
         try:
-            import ssl, truststore
-            context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT) if url.startswith("https:") else None
-            with urllib.request.urlopen(req, timeout=timeout,context=context) as r:
-                resp = json.loads(r.read().decode("utf-8"))
+            resp = model_settings.complete(url,provider_key(p),body,timeout)
             break
         except urllib.error.HTTPError as e:
             # 有的接口不支持 response_format（强制 JSON），去掉再试一次
             if attempt == 0 and e.code == 400 and "response_format" in body:
                 body.pop("response_format")
                 continue
-            raise RuntimeError(f"{p.get('name', provider)} 接口报错 {e.code}：{e.read().decode('utf-8', 'ignore')[:300]}")
+            raise RuntimeError(f"模型接口报错 {e.code}，请检查模型设置。") from None
+        except Exception:
+            raise RuntimeError("无法连接模型，请检查模型设置。") from None
     msg = resp["choices"][0]["message"]["content"]
     usage = resp.get("usage", {})
     return msg, usage, time.time() - t0
@@ -290,7 +243,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("task", choices=["edit", "plan"])
     ap.add_argument("workdir")
-    ap.add_argument("--provider", default=None, help="models.json 里的接口名；不填用默认接口")
+    ap.add_argument("--provider", default=None, help="本机设置里的接口名；不填用默认接口")
     ap.add_argument("--model", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--template", choices=("auto", "A", "B", "C", "D"), default="auto")
@@ -300,6 +253,8 @@ def main():
     task = open(os.path.join(wd, f"ai_task_{args.task}.md"), encoding="utf-8").read()
     cfg = load_models()
     args.provider = args.provider or cfg["default"]
+    if args.provider not in cfg["providers"]:
+        raise SystemExit("模型设置已改变，请重新启动任务。")
     model = args.model or cfg["providers"][args.provider]["model"]
 
     system = ("你是抖音口播视频的剪辑导演。严格按给定规则和格式工作，只输出一个 JSON 对象，不要输出其他文字。"

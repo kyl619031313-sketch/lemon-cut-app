@@ -17,7 +17,7 @@ const ICONS = {
   ok: '<path d="m5 12.500 4.500 4.500L19 7.500"/>', plus: '<path d="M12 5.500v13M5.500 12h13"/>', go: '<path d="M5 12h13.500M13 6.500l5.500 5.500-5.500 5.500"/>',
   play: '<path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/>', pause: '<path d="M8.500 6v12M15.500 6v12" stroke-width="3"/>',
   vol: '<path d="M4 10v4h3.500L12 18V6L7.500 10zM15.500 9.500a3.500 3.500 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/>', mute: '<path d="M4 10v4h3.500L12 18V6L7.500 10zM16 10l4.500 4.500M20.500 10 16 14.500"/>',
-  down: '<path d="M12 4.500V15M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', send: '<path d="M12 19V5.500M6.500 11 12 5.500l5.500 5.500"/>', undo: '<path d="M8.500 5 4.500 9l4 4M5 9h9a5 5 0 0 1 0 10h-3"/>',
+  down: '<path d="M12 4.500V15M7.500 11l4.500 4.500 4.500-4.500M5 19.500h14"/>', send: '<path d="M12 19V5.500M6.500 11 12 5.500l5.500 5.500"/>', box: '<path d="M4 5h16v4.500H4zM5.500 9.500V19h13V9.500M10 13h4"/>', undo: '<path d="M8.500 5 4.500 9l4 4M5 9h9a5 5 0 0 1 0 10h-3"/>',
 };
 function icon(name, cls = '') {
   const t = document.createElement('template');
@@ -77,20 +77,22 @@ sysDark.addEventListener('change', () => { if (!pref.get('theme')) setTheme(sysD
 // ---------- 数据 ----------
 let svc = { state: 'starting', msg: '' };
 const svcWaiting = () => svc.state === 'starting' || svc.state === 'stopped';
-const list = { state: 'loading', items: [], msg: '' };
+const list = { state: 'loading', items: [], old: [], msg: '', turn: 0, took: 0 };      // old：已归档的，只在「已归档」里出现
 const stores = new Map();          // 工程 → 草稿。离开后没存上的留着继续重试，存好了才丢掉
-const titleOf = id => (list.items.find(p => p.id === id) || {}).title || id;
+const titleOf = id => ([...list.items, ...list.old].find(p => p.id === id) || {}).title || id;
 const failMsg = r => (r.body && r.body.msg) || '服务没有回应';
 
 async function loadProjects(quiet) {
   if (svc.state !== 'ready') { list.state = svcWaiting() ? 'loading' : 'error'; list.msg = svc.msg; return redraw(); }
   if (!quiet) { list.state = 'loading'; redraw(); }
-  const r = await invoke('projects_get');
+  const turn = ++list.turn, r = await invoke('projects_get');
+  if (turn < list.took) return;      // 更新的结果已经用上了，晚到的旧列表不要
   if (quiet && r.status !== 200) return;
   if (r.status === 200 && Array.isArray(r.body.projects)) {
     const t = p => Date.parse(p.updatedAt) || -Infinity;
-    list.items = [...r.body.projects].sort((a, b) => t(b) === t(a) ? 0 : t(b) - t(a)); list.state = 'ready';
-    for (const p of list.items) if (p.status === 'running') busyIds.add(p.id); else if (p.status) busyIds.delete(p.id);
+    const all = [...r.body.projects].sort((a, b) => t(b) === t(a) ? 0 : t(b) - t(a)); list.state = 'ready'; list.took = turn;
+    list.items = all.filter(p => p.archived !== true); list.old = all.filter(p => p.archived === true);
+    for (const p of all) if (p.status === 'running') busyIds.add(p.id); else if (p.status) busyIds.delete(p.id);
     clearTimeout(list.timer);     // 有在处理的，隔几秒看一眼做完没有
     if (busyIds.size) list.timer = setTimeout(() => loadProjects(true), 4000);
   } else { list.state = 'error'; list.msg = failMsg(r); }
@@ -132,6 +134,7 @@ const openers = () => [$('all'), $('menu')].filter(Boolean);
 function side(on) {
   const was = $('ui').hasAttribute('data-side'); $('ui').toggleAttribute('data-side', on);
   openers().forEach(b => b.setAttribute('aria-expanded', String(on)));
+  if (!on) { shelf.on = false; shelfSay(''); }
   if (on && !was) { paintSide(); document.querySelector('.srch').focus({ preventScroll: true }); }
 }
 const sideBack = () => { side(false); const b = openers().find(x => x.checkVisibility()); if (b) b.focus({ preventScroll: true }); };
@@ -148,19 +151,20 @@ function stateOf(p) {
   if (p.unsureCount > 0) return h('span.state.q', {}, `${p.unsureCount} 处拿不准`);
   return p.durationMs > 0 ? h('span.state', {}, '可以导出') : null;
 }
-const item = p => h('button.it', { type: 'button', title: p.title, 'aria-current': doc && doc.id === p.id ? 'true' : null, onclick: () => { side(false); openDoc(p.id); } }, swatch(p),
-  h('span', {}, h('b', {}, p.title), h('span.sub', {}, when(p.updatedAt)), stateOf(p)), h('time', {}, p.status !== 'running' && p.durationMs > 0 ? clock(p.durationMs) : ''));
+const item = p => h('div.itr' + (canShelve(p) ? '.can' : ''), {}, h('button.it', { type: 'button', title: p.title, 'aria-current': doc && doc.id === p.id ? 'true' : null, onclick: () => { side(false); openDoc(p.id); } }, swatch(p),
+  h('span', {}, h('b', {}, p.title), h('span.sub', {}, when(p.updatedAt)), stateOf(p)), h('time', {}, p.status !== 'running' && p.durationMs > 0 ? clock(p.durationMs) : '')), shelveBtn(p));
 function paintSide() {
-  const box = $('its'), q = query.trim().toLowerCase(), hit = list.items.filter(p => p.title.toLowerCase().includes(q));
-  const key = JSON.stringify([list.state, list.msg, q, hit, doc && doc.id, new Date().toDateString()]);
+  paintShelf();
+  const box = $('its'), q = query.trim().toLowerCase(), from = shelf.on ? list.old : list.items, hit = from.filter(p => p.title.toLowerCase().includes(q));
+  const key = JSON.stringify([list.state, list.msg, q, shelf.on, list.old.length, hit, hit.map(canShelve), doc && doc.id, new Date().toDateString()]);
   if (box.dataset.key === key) return;
   const at = box.scrollTop, had = box.contains(document.activeElement) && document.activeElement.title; box.dataset.key = key;
   box.replaceChildren(...(list.state === 'loading' ? skeleton()
     : list.state === 'error' ? [blank('工程列表读不出来', '你的工程文件没有被改动。' + (list.msg || ''), btn('重试', retryProjects))]
-    : !list.items.length ? [blank('还没有工程', '剪好的会列在这里')]
-    : hit.length ? hit.map(item) : [h('div.blank', { role: 'status' }, h('h2', {}, '没有找到这个工程'))]));
+    : !from.length ? [list.old.length ? blank('最近没有工程', '归档的在下面「已归档」里') : blank('还没有工程', '剪好的会列在这里')]
+    : hit.length ? hit.map(shelf.on ? oldItem : item) : [h('div.blank', { role: 'status' }, h('h2', {}, '没有找到这个工程'))]));
   box.scrollTop = at;
-  if (had) { const b = [...box.children].find(x => x.title === had); if (b) b.focus({ preventScroll: true }); }
+  if (had) { const b = [...box.querySelectorAll('button')].find(x => x.title === had); if (b) b.focus({ preventScroll: true }); }
 }
 const paintAt = () => { $('at').textContent = page === 'new' ? '新建剪辑' : page === 'doc' ? titleOf(doc.id) : ''; };
 function draw() {
@@ -173,7 +177,7 @@ function draw() {
 const lastOne = () => list.state !== 'ready' || !list.items.length ? null : list.items.find(p => p.id === pref.get('last')) || (Date.parse(list.items[0].updatedAt) ? list.items[0] : null);
 /** 首页底部那一排：上次那条在最前，后面按更新时间，最多四条 */
 const recent = () => { const last = lastOne(); return (last ? [last, ...list.items.filter(p => p !== last)] : list.items).slice(0, 4); };
-const homeKey = () => JSON.stringify([list.state, list.msg, list.items.length, recent(), lastOne(), new Date().toDateString()]);
+const homeKey = () => JSON.stringify([list.state, list.msg, list.items.length, list.old.length, recent(), lastOne(), new Date().toDateString()]);
 /** 界面里不放视频画面，工程用色块认：同一条在首页和「全部工程」里颜色一样 */
 const swatch = p => h('span.sw', { 'aria-hidden': 'true', style: `--h:${list.items.indexOf(p) * 55 % 360}deg` });
 function card(p) {
@@ -188,12 +192,12 @@ function lengths() {
   return [h('div.len', { title: p.title }, h('span.cut', {}, p.sourceDurationMs > 0 ? '原片 ' + clock(p.sourceDurationMs) : p.title), h('span', {}, '成片 ' + clock(p.durationMs)))];
 }
 function strip() {
-  const n = list.items.length, ghost = () => h('div.pj.wait', {}, h('span.pt', {}, h('span.sw')), h('span.pb', {}, h('span.gh'), h('span.gh')));
+  const n = list.items.length, old = list.old.length, ghost = () => h('div.pj.wait', {}, h('span.pt', {}, h('span.sw')), h('span.pb', {}, h('span.gh'), h('span.gh')));
   const say = (title, sub, action) => h('div.pj.say', {}, h('div', {}, h('b', {}, title), h('p.sub', {}, sub)), action);
-  return [h('header', {}, h('h2', {}, '最近工程'), list.state === 'ready' && n > 0 && h('button.nav', { type: 'button', id: 'all', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: () => side(true) }, `全部 ${n} 个`, icon('go'))),
+  return [h('header', {}, h('h2', {}, '最近工程'), list.state === 'ready' && n + old > 0 && h('button.nav', { type: 'button', id: 'all', 'aria-expanded': 'false', 'aria-controls': 'side', onclick: () => { shelf.on = !n; side(true); } }, n ? `全部 ${n} 个` : `已归档 ${old} 个`, icon('go'))),
     h('div.pjs', { 'aria-busy': String(list.state === 'loading') }, list.state === 'loading' ? [1, 2, 3, 4].map(ghost)
       : list.state === 'error' ? say('工程列表读不出来', '你的工程文件没有被改动。' + (list.msg || ''), btn('重试', retryProjects))
-      : n ? recent().map(card) : [h('div.pj.none', {}, h('span.pt', {}, h('span.sw')), h('span.pb', {}, h('b', {}, '还没有工程'), h('span.meta', {}, '剪好的会列在这里'))), ...[1, 2, 3].map(() => h('div.pj.none'))])];
+      : n ? recent().map(card) : [h('div.pj.none', {}, h('span.pt', {}, h('span.sw')), h('span.pb', {}, h('b', {}, old ? '最近没有工程' : '还没有工程'), h('span.meta', {}, old ? '归档的可以找回' : '剪好的会列在这里'))), ...[1, 2, 3].map(() => h('div.pj.none'))])];
 }
 // 声波是示意图，灰的几段是剪掉的地方
 const bars = () => Array.from({ length: 80 }, (_, i) => h('i' + ((i > 17.6 && i < 26.4) || (i > 49.6 && i < 56) ? '.x' : ''), { style: `height:${(10 + Math.abs(Math.sin(i * .7) * Math.cos(i * .23)) * 70).toFixed(1)}px;--i:${i}` }));
@@ -493,6 +497,6 @@ setTimeout(async () => {
   if (testing) LemonBoot.end(true);
   if (testing) setTheme(sysDark.matches ? 'dark' : 'light');
   listen('lemon://service', e => onService(e.payload)).then(() => invoke('service_status')).then(onService);
-  startMakeEvents();
+  startMakeEvents(); startModelEvents(); startShelfEvents(); startWordsEvents();
   selftest(flags);
 }, 0);
