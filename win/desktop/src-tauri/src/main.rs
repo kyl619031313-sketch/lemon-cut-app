@@ -5,6 +5,8 @@
 
 #[cfg(target_os = "macos")]
 mod glass;
+#[cfg(windows)]
+mod glass_win;
 mod proc;
 mod service;
 
@@ -367,6 +369,9 @@ fn reduce_transparency() -> bool {
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn reduce_transparency() -> bool {
+    #[cfg(windows)]
+    return glass_win::transparency_off();
+    #[cfg(not(windows))]
     false
 }
 
@@ -379,10 +384,33 @@ fn glass_ready(app: AppHandle, shell: tauri::State<ShellState>) -> bool {
     ok
 }
 
-/// Windows 版不用毛玻璃，页面一律实底。
+/// Windows：整窗亚克力设上了没有。系统不够新就没有，页面用实底。
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
-fn glass_ready() -> bool {
+fn glass_ready(app: AppHandle) -> bool {
+    #[cfg(windows)]
+    return app.get_webview_window("main").and_then(|w| w.hwnd().ok()).is_some_and(|h| glass_win::ready(h.0));
+    #[cfg(not(windows))]
+    { let _ = app; false }
+}
+
+/// 首页各块面板的位置，外壳在后面垫毛玻璃。返回垫好没有。同步命令，在主线程上执行。
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn glass_panels(panels: Vec<[f64; 4]>, width: f64, app: AppHandle) -> bool {
+    app.get_webview_window("main").and_then(|w| w.ns_window().ok()).is_some_and(|w| unsafe { glass::panels(w.cast(), &panels, width) })
+}
+
+/// Windows 做不到逐块垫，永远答 false，页面就用「整窗材质 + 半透明面板」；这里只让材质跟上深浅色。
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+fn glass_panels(dark: bool, app: AppHandle) -> bool {
+    #[cfg(windows)]
+    if let Some(h) = app.get_webview_window("main").and_then(|w| w.hwnd().ok()) {
+        glass_win::set_dark(h.0, dark);
+    }
+    #[cfg(not(windows))]
+    let _ = (dark, app);
     false
 }
 
@@ -447,12 +475,12 @@ mod splash {
         let _: () = msg_send![layer, setCornerRadius: 12f64];
         let _: () = msg_send![layer, setMasksToBounds: true];
         // 只铺一层首页底色，不画骨架：页面接手后先放 logo 开场，前面不能闪出别的东西。
-        // 颜色同 tokens.css 首页的 --scene / --scene-a；这里只能跟系统深浅色
+        // 颜色同 tokens.css 首页的 --scene 和 app.css 开场的 --scene-a；这里只能跟系统深浅色
         let look: *mut AnyObject = msg_send![fx, effectiveAppearance];
         let name: *mut AnyObject = msg_send![look, name];
         let key: *mut AnyObject = msg_send![cls(c"NSString"), stringWithUTF8String: c"Dark".as_ptr()];
         let dark: objc2::runtime::Bool = msg_send![name, containsString: key];
-        let (r, g, b) = if dark.as_bool() { (22.0, 20.0, 17.0) } else { (255.0, 253.0, 246.0) };
+        let (r, g, b) = if dark.as_bool() { (18.0, 16.0, 12.0) } else { (246.0, 247.0, 239.0) };
         tint(fx, frame, r / 255.0, g / 255.0, b / 255.0, 0.72);
         let _: () = msg_send![win, setContentView: fx];
         let _: () = msg_send![win, center];
@@ -666,6 +694,16 @@ fn main() {
                 }
                 // 主窗口在骨架窗之后才建：建网页时主线程会等字体服务
                 let cfg = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or("no main window config")?;
+                // 配置里写的是实色窗口；系统够新才换成透明窗口加亚克力，标题栏和边框仍是系统自己的
+                #[cfg(windows)]
+                let cfg = if glass_win::supported() {
+                    tauri::utils::config::WindowConfig {
+                        transparent: true,
+                        background_color: None,
+                        window_effects: Some(tauri::utils::config::WindowEffectsConfig { effects: vec![tauri::utils::WindowEffect::Acrylic], ..Default::default() }),
+                        ..cfg
+                    }
+                } else { cfg };
                 tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
                 #[cfg(target_os = "macos")]
                 unsafe { splash::keep_on_top() };
@@ -714,7 +752,8 @@ fn main() {
             selftest_flags,
             page_ready,
             reduce_transparency,
-            glass_ready
+            glass_ready,
+            glass_panels
         ])
         .build(tauri::generate_context!())
         .expect("failed to build app");

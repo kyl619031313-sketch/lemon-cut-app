@@ -45,7 +45,7 @@ const LemonBoot = (() => {
     delete root.dataset.boot;
     box.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: calm ? 'none' : 'scale(1.06)' }], { duration: 260, easing: 'ease-in', fill: 'forwards' });
     const show = (e, delay, dy) => e && e.animate([{ opacity: 0, transform: calm || !dy ? 'none' : `translateY(${dy}px)` }, { opacity: 1, transform: 'none' }], { duration: 420, delay, easing: EASE, fill: 'backwards' });
-    show(ui.querySelector('.tb'), 120, 0); show(ui.querySelector('main'), 120, 10);
+    show(ui.querySelector('.tb'), 120, 0); show(ui.querySelector('main'), 120, 0);   // 只淡入不位移：后面的系统玻璃不会跟着动
     if (!calm) ui.querySelectorAll('.bars i').forEach((b, i) => b.animate([{ transform: 'scaleY(.1)' }, { transform: 'none' }], { duration: 520, delay: 160 + i * 5, easing: EASE, fill: 'backwards' }));
     setTimeout(done, 280);
   }

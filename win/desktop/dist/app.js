@@ -48,7 +48,7 @@ function paintLook() {
   const off = sysOpaque || noGlass || !!pref.get('opaque');
   H.toggleAttribute('data-opaque', off);
   const g = $('glass'); g.disabled = sysOpaque || noGlass; g.setAttribute('aria-pressed', !off);
-  g.title = sysOpaque ? '系统设置里打开了「降低透明度」' : noGlass ? '毛玻璃没有生效，先用实色背景' : off ? '打开透明效果' : '关闭透明效果';
+  g.title = sysOpaque ? '系统设置里打开了「降低透明度」或高对比度' : noGlass ? '毛玻璃没有生效，先用实色背景' : off ? '打开透明效果' : '关闭透明效果';
 }
 function setTheme(t, chosen) {
   H.dataset.theme = t; paintLook();
@@ -60,9 +60,31 @@ const nativeTheme = t => { const w = window.__TAURI__.window; if (w) w.getCurren
 const appWin = window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow();
 const paintFull = () => appWin.isFullscreen().then(on => document.documentElement.toggleAttribute('data-full', on === true), () => mark('fullscreen check failed'));
 if (appWin && appWin.isFullscreen) { paintFull(); listen('tauri://resize', paintFull); }
+/** 首页每块面板后面各垫一块系统毛玻璃，缝隙直接是桌面。位置由页面量好报给外壳，垫好了才标 data-panes。
+    开场、全屏、实色和其他页报空的，外壳就换回整窗一块。Windows 做不到逐块垫，永远答 false，这里只顺带告诉它深浅色 */
+let panesKey = '';
+async function paintPanes() {
+  const split = page === 'home' && !['boot', 'opaque', 'full'].some(k => k in H.dataset);
+  const boxes = split ? [...document.querySelectorAll('.tb,.pane')].map(e => e.getBoundingClientRect()).filter(r => r.width >= 1 && r.height >= 1).map(r => [r.x, r.y, r.width, r.height]) : [];
+  const dark = H.dataset.theme === 'dark', key = JSON.stringify([boxes, innerWidth, dark]);
+  if (key === panesKey) return;
+  panesKey = key;
+  if (!split) H.removeAttribute('data-panes');
+  const ok = await invoke('glass_panels', { panels: boxes, width: innerWidth, dark }).catch(() => false);
+  if (key !== panesKey) return;
+  // 弹窗压暗只压面板，不压缝隙里的桌面
+  H.style.setProperty('--panes-clip', `path("${boxes.map(([x, y, w, h]) => `M${x + 14} ${y}h${w - 28}a14 14 0 0 1 14 14v${h - 28}a14 14 0 0 1-14 14h${28 - w}a14 14 0 0 1-14-14v${28 - h}a14 14 0 0 1 14-14z`).join('')}")`);
+  H.toggleAttribute('data-panes', split && ok === true);
+}
+const paneSizes = new ResizeObserver(paintPanes);
+new MutationObserver(paintPanes).observe(H, { attributeFilter: ['data-theme', 'data-page', 'data-boot', 'data-opaque', 'data-full'] });
+// 网页引擎自己报得出的几项：增强对比度、强制颜色、降低透明度，任一项开着都回实色
+const plain = ['(prefers-contrast: more)', '(forced-colors: active)', '(prefers-reduced-transparency: reduce)'].map(q => matchMedia(q));
+plain.forEach(q => q.addEventListener('change', () => readLook()));
 async function readLook() {
   // 问不到材质也当没有：压色很薄，宁可不透，也不能让字看不清
   [sysOpaque, noGlass] = await Promise.all([invoke('reduce_transparency').catch(() => false), invoke('glass_ready').then(ok => ok !== true, () => true)]);
+  sysOpaque = sysOpaque || plain.some(q => q.matches);
   paintLook();
   if (Date.now() - wallAt < 30000) return;
   wallAt = Date.now();
@@ -171,6 +193,7 @@ function draw() {
   H.dataset.page = page;
   document.querySelectorAll('.tb [data-p]').forEach(b => b.dataset.p === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('m').replaceChildren(page === 'home' ? home() : page === 'new' ? newPage() : docPage());
+  paneSizes.disconnect(); document.querySelectorAll('.tb,.pane').forEach(e => paneSizes.observe(e));
   paintSide(); paintAt(); paintLeft();
 }
 // 上次打开的 → 没有记录就取最近更新的 → 都没有就不显示
@@ -204,10 +227,10 @@ const bars = () => Array.from({ length: 80 }, (_, i) => h('i' + ((i > 17.6 && i 
 function home() {
   drawn = homeKey();
   return h('section.home', {},
-    h('div.hero', {}, h('div', {}, h('h1', { tabIndex: -1 }, '口误、重说', h('br'), h('em', {}, '自动剪掉')), h('p', {}, '拖一条竖屏口播视频进来，就能开始'),
+    h('div.pane.hero', {}, h('div', {}, h('h1', { tabIndex: -1 }, '口误、重说', h('br'), h('em', {}, '自动剪掉')), h('p', {}, '拖一条竖屏口播视频进来，就能开始'),
       h('button.btn.pri.big', { type: 'button', id: 'start-new', onclick: () => go('new') }, '新建剪辑', icon('go'))),
     h('div.wv', {}, h('div.bars', { 'aria-hidden': 'true' }, bars()), h('div', { id: 'lens' }, lengths()))),
-    h('div', { id: 'left2' }), h('section.strip', { id: 'recent', 'aria-label': '最近工程' }, strip()));
+    h('section.pane.strip', { 'aria-label': '最近工程' }, h('div', { id: 'left2' }), h('div', { id: 'recent' }, strip())));
 }
 /** 列表变了只换底部那排和时长，标题和声波不动 */
 function paintHome() {

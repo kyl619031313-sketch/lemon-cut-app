@@ -376,6 +376,12 @@ fn glass_ready(app: AppHandle, shell: tauri::State<ShellState>) -> bool {
     ok
 }
 
+/// 首页各块面板的位置，外壳在后面垫毛玻璃。返回垫好没有。同步命令，在主线程上执行。
+#[tauri::command]
+fn glass_panels(panels: Vec<[f64; 4]>, width: f64, app: AppHandle) -> bool {
+    app.get_webview_window("main").and_then(|w| w.ns_window().ok()).is_some_and(|w| unsafe { glass::panels(w.cast(), &panels, width) })
+}
+
 /// 自动化测试开关，例：LEMON_SELFTEST="children=3,stubborn=1,hang=1"。未设置时返回空串。
 #[tauri::command]
 fn selftest_flags() -> String {
@@ -436,12 +442,12 @@ mod splash {
         let _: () = msg_send![layer, setCornerRadius: 12f64];
         let _: () = msg_send![layer, setMasksToBounds: true];
         // 只铺一层首页底色，不画骨架：页面接手后先放 logo 开场，前面不能闪出别的东西。
-        // 颜色同 tokens.css 首页的 --scene / --scene-a；这里只能跟系统深浅色
+        // 颜色同 tokens.css 首页的 --scene 和 app.css 开场的 --scene-a；这里只能跟系统深浅色
         let look: *mut AnyObject = msg_send![fx, effectiveAppearance];
         let name: *mut AnyObject = msg_send![look, name];
         let key: *mut AnyObject = msg_send![cls(c"NSString"), stringWithUTF8String: c"Dark".as_ptr()];
         let dark: objc2::runtime::Bool = msg_send![name, containsString: key];
-        let (r, g, b) = if dark.as_bool() { (22.0, 20.0, 17.0) } else { (255.0, 253.0, 246.0) };
+        let (r, g, b) = if dark.as_bool() { (18.0, 16.0, 12.0) } else { (246.0, 247.0, 239.0) };
         tint(fx, frame, r / 255.0, g / 255.0, b / 255.0, 0.72);
         let _: () = msg_send![win, setContentView: fx];
         let _: () = msg_send![win, center];
@@ -681,7 +687,8 @@ fn main() {
             selftest_flags,
             page_ready,
             reduce_transparency,
-            glass_ready
+            glass_ready,
+            glass_panels
         ])
         .build(tauri::generate_context!())
         .expect("failed to build app");
